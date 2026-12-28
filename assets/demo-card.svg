@@ -78,6 +78,6 @@
     </g>
 
   <!-- Footer -->
-  <text x="24" y="276" fill="#64748b" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">npx github:AliGohar2151/ctxflame --demo   •   100% local · 0 deps</text>
+  <text x="24" y="276" fill="#64748b" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">npx ctxflame --demo   •   100% local · zero runtime deps</text>
   <text x="736" y="276" text-anchor="end" fill="#475569" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">github.com/AliGohar2151/ctxflame</text>
 </svg>

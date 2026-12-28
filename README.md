@@ -3,7 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AliGohar2151/ctxflame/actions/workflows/ci.yml"><img src="https://github.com/AliGohar2151/ctxflame/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://www.npmjs.com/package/ctxflame"><img src="https://img.shields.io/npm/v/ctxflame?style=flat-square&amp;color=f97316" alt="npm version" /></a>
+  <a href="https://github.com/AliGohar2151/ctxflame/actions/workflows/ci.yml"><img src="https://github.com/AliGohar2151/ctxflame/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
   <img src="https://img.shields.io/badge/dependencies-0-22c55e?style=flat-square" alt="Zero Runtime Dependencies" />
   <img src="https://img.shields.io/badge/node-%3E%3D20-38bdf8?style=flat-square" alt="Node 20+" />
   <img src="https://img.shields.io/badge/license-MIT-f97316?style=flat-square" alt="MIT License" />
@@ -12,34 +13,30 @@
 
 <p align="center">
   <strong>Chrome DevTools Flamegraphs for your AI coding agent's context window.</strong><br />
-  See <em>why</em> Claude Code, Codex CLI, and Gemini CLI burn tokens, pinpoint your <strong>Snowball Tax</strong>, and stop context leaks in seconds — zero API keys, zero telemetry, zero runtime dependencies.
+  See <em>why</em> Claude Code, Codex CLI, and Gemini CLI burn tokens, pinpoint your <strong>Snowball Tax</strong>, and stop context leaks in 3 seconds — zero API keys, zero telemetry, zero runtime dependencies.
 </p>
 
 ---
 
-## Try it right now (Node.js 20+)
-
-Run directly from GitHub with zero clone or setup:
+## Try it in 3 seconds (Node.js 20+)
 
 ```bash
 # Run on the built-in multi-agent demo dataset (no local logs required)
-npx --yes --allow-git=all github:AliGohar2151/ctxflame --demo
+npx ctxflame --demo
 
 # Generate an interactive offline HTML Context Flamegraph
-npx --yes --allow-git=all github:AliGohar2151/ctxflame flame --demo --open
+npx ctxflame flame --demo --open
 
 # Scan your real local Claude Code, Codex CLI, and Gemini CLI logs
-npx --yes --allow-git=all github:AliGohar2151/ctxflame
+npx ctxflame
 ```
 
-Or install globally so you can run `ctxflame` directly:
+Or install globally:
 
 ```bash
-npm install -g --allow-git=all github:AliGohar2151/ctxflame
+npm install -g ctxflame
 ctxflame --demo
 ```
-
-> **Note:** Until `ctxflame` is published to the npm registry (automated on `v*` tags once `NPM_TOKEN` is configured), use `github:AliGohar2151/ctxflame` with `npx` / `npm install -g`.
 
 <p align="center">
   <img src="assets/flamegraph-preview.png" alt="ctxflame Interactive Context Window Flamegraph Dashboard" width="100%" />
@@ -68,7 +65,7 @@ When an AI coding agent reads a 41k-token `package-lock.json` on Turn #3 and con
 
 ## Shareable Context Health Card
 
-Generate a crisp dark-mode SVG card for your team docs, PRs, or social posts (`npx --yes --allow-git=all github:AliGohar2151/ctxflame card --demo`):
+Generate a crisp dark-mode SVG card for your team docs, PRs, or social posts (`npx ctxflame card --demo`):
 
 <p align="center">
   <img src="assets/demo-card.svg" alt="ctxflame Shareable Context Health Card" width="760" />
@@ -84,41 +81,39 @@ Generate a crisp dark-mode SVG card for your team docs, PRs, or social posts (`n
 | :--- | :--- | :--- |
 | **`snowball-bloat`** | Tool/file outputs `>= 6k` tokens re-billed across subsequent turns | Add `package-lock.json` / `dist/` to `.claudeignore`; pipe verbose tests via `tail -n 80` |
 | **`cache-thrash`** | Mid-session cold cache rewrites (>5m idle TTL expiry or prefix mutations) | Run `/compact` after stepping away >5m; avoid editing `CLAUDE.md` mid-thread |
-| **`doom-loop`** | 3+ consecutive failing tool or shell invocations without progress | Interrupt after 2 identical failures and inspect root cause directly |
+| **`doom-loop`** | 3+ consecutive failing retries of the same command/tool target | Interrupt after 2 identical failures and inspect root cause directly |
 | **`redundant-read`** | Same file read 3+ times in a session with zero intervening edits | Pin key interfaces/invariants in `AGENTS.md` / `CLAUDE.md` |
 | **`overkill-model`** | Flagship reasoning models (Opus, o3, GPT-5 Pro) on trivial 0-tool Q&A | Route quick questions/formatting to Haiku, Flash, or `o4-mini` |
 | **`context-rot`** | Uncompacted turns running above 65% context window saturation | Trigger `/compact` or handoff summary before 60% context saturation |
 
-Run `ctxflame detectors` (or `npx --yes --allow-git=all github:AliGohar2151/ctxflame detectors`) to inspect every detector's exact formula.
+Run `npx ctxflame detectors` to inspect every detector's exact formula.
 
 ---
 
 ## Commands & Flags
 
-After installing globally (`npm install -g --allow-git=all github:AliGohar2151/ctxflame`) or substituting `npx --yes --allow-git=all github:AliGohar2151/ctxflame`:
-
 ```bash
 # Default terminal report across all discovered local logs
-ctxflame [--agent all|claude-code|codex|gemini-cli] [--since 7d] [--project my-app]
+npx ctxflame [--agent all|claude-code|codex|gemini-cli] [--since 7d] [--project my-app]
 
 # Generate interactive offline HTML Context Flamegraph
-ctxflame flame [--demo] [--out ctxflame-report.html] [--open]
+npx ctxflame flame [--demo] [--out ctxflame-report.html] [--open]
 
 # Generate shareable dark-mode SVG Health Card
-ctxflame card [--demo] [--out ctxflame-card.svg]
+npx ctxflame card [--demo] [--out ctxflame-card.svg]
 
 # Print actionable optimization playbook (--apply updates .claudeignore)
-ctxflame fix [--demo] [--apply]
+npx ctxflame fix [--demo] [--apply]
 
 # Audit repo instruction files (CLAUDE.md, AGENTS.md, GEMINI.md, .cursorrules) in CI
-ctxflame check . --max-tokens 4000 [--github-summary]
+npx ctxflame check . --max-tokens 4000 [--github-summary]
 
 # Export structured JSON (schemaVersion: 1) or GitHub-Flavored Markdown
-ctxflame --demo --json
-ctxflame --demo --md
+npx ctxflame --demo --json
+npx ctxflame --demo --md
 
 # Analyze a single trace file (Claude, Codex, Gemini, or generic JSONL)
-ctxflame --input ./trace.jsonl
+npx ctxflame --input ./trace.jsonl
 ```
 
 ### Custom Model Pricing Overrides
@@ -126,7 +121,7 @@ ctxflame --input ./trace.jsonl
 Cost figures are transparent estimates based on public API list prices (USD / 1M tokens) to rank waste — not invoices. Override any model family with `CTXFLAME_PRICES`:
 
 ```bash
-CTXFLAME_PRICES=./my-prices.json ctxflame
+CTXFLAME_PRICES=./my-prices.json npx ctxflame
 ```
 
 ---
@@ -147,7 +142,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npx --yes --allow-git=all github:AliGohar2151/ctxflame check . --max-tokens 4000 --github-summary
+      - run: npx --yes ctxflame check . --max-tokens 4000 --github-summary
 ```
 
 ---
@@ -157,7 +152,7 @@ jobs:
 | Agent | Default Local Path | Parser Details |
 | :--- | :--- | :--- |
 | **Claude Code** | `~/.claude/projects/**/*.jsonl` | Deduplicates repeated content-block usage by `message.id`/`requestId`, links `tool_use` ↔ `tool_result`, detects `compact_boundary` & `isSidechain` |
-| **OpenAI Codex CLI** | `~/.codex/sessions/**/rollout-*.jsonl` | Parses `token_count` events, drops unchanged duplicates, splits `cached_input_tokens`, detects shell file reads (`cat`/`sed`/`head`) |
+| **OpenAI Codex CLI** | `~/.codex/sessions/**/rollout-*.jsonl` | Parses `token_count` events (per-turn & cumulative diffs), drops duplicates, splits `cached_input_tokens`, flushes trailing tool calls, detects shell file reads |
 | **Gemini CLI** | `~/.gemini/tmp/*/chats/*.{json,jsonl}` | Reads both JSON and JSONL snapshots, splits cached tokens, counts `thoughts` as output, parses inline `toolCalls[]` |
 | **Generic JSONL** | `--input trace.jsonl` | Clean schema (`model`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `tools[]`) for custom in-house agents |
 
@@ -167,7 +162,7 @@ jobs:
 
 - **100% local & offline:** `ctxflame` makes **zero network requests** and collects **zero telemetry**.
 - **Strict Content-Security-Policy:** Generated HTML flamegraph reports ship with `default-src 'none'` (inline styles/script only) so you can safely archive or share reports offline.
-- **Zero runtime dependencies:** `package.json` has `"dependencies": {}` — nothing third-party ever runs over your private local transcripts.
+- **Zero runtime dependencies & npm provenance:** `package.json` has `"dependencies": {}` and releases publish from GitHub Actions with signed Sigstore provenance.
 
 ---
 
@@ -192,7 +187,7 @@ flowchart LR
 - [x] Interactive offline Context Flamegraph + Turn Snowball Inspector
 - [x] 6 deterministic waste detectors + shareable SVG Health Card
 - [x] CI repository instruction budget checker (`ctxflame check`)
-- [ ] Publish `ctxflame` to npm registry with provenance
+- [x] Published to npm registry with signed provenance (`npx ctxflame`)
 - [ ] OpenCode & Cursor transcript parsers
 - [ ] Before/after optimization bookmarking (`ctxflame mark`) & weekly savings trendline
 - [ ] Claude Code live status-line integration (`ctxflame statusline`)
@@ -201,7 +196,7 @@ flowchart LR
 
 ## Contributing & Releasing
 
-Contributions are warmly welcome! Adding a new waste detector is a single file in `src/detectors/` plus a unit test in `test/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and npm release instructions.
+Contributions are warmly welcome! Adding a new waste detector is a single file in `src/detectors/` plus a unit test in `test/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and release instructions.
 
 ## License
 

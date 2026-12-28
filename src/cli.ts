@@ -174,9 +174,9 @@ Options:
   -h, --help         Show this help message
 
 Examples:
-  npx --yes --allow-git=all github:AliGohar2151/ctxflame --demo
-  npx --yes --allow-git=all github:AliGohar2151/ctxflame flame --demo --out ctxflame-report.html
-  npx --yes --allow-git=all github:AliGohar2151/ctxflame card --demo --out ctxflame-card.svg
+  npx ctxflame --demo
+  npx ctxflame flame --demo --out ctxflame-report.html
+  npx ctxflame card --demo --out ctxflame-card.svg
   ctxflame --agent claude-code --since 7d
   ctxflame check . --max-tokens 4000
 `;
