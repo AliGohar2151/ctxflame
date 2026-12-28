@@ -1,0 +1,58 @@
+{
+  "name": "ctxflame",
+  "version": "0.1.0",
+  "description": "Context window flamegraph & waste profiler for AI coding agents (Claude Code, Codex CLI, Gemini CLI). Zero runtime dependencies.",
+  "keywords": [
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "flamegraph",
+    "context-window",
+    "token-profiler",
+    "developer-tools",
+    "cli",
+    "llm-cost"
+  ],
+  "homepage": "https://github.com/AliGohar2151/ctxflame",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AliGohar2151/ctxflame.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AliGohar2151/ctxflame/issues"
+  },
+  "license": "MIT",
+  "author": "AliGohar2151",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "ctxflame": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "clean": "rm -rf dist dist-test",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "build": "tsc && chmod +x dist/cli.js",
+    "test": "npm run build && tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
+    "demo": "npm run build && node dist/cli.js --demo",
+    "verify": "npm run typecheck && npm test"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.8.2"
+  }
+}

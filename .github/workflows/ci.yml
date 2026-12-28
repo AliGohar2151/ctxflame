@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node-version: [20, 22]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+      - name: Dogfood ctxflame check on this repo
+        run: node dist/cli.js check . --max-tokens 2000 --github-summary
+      - name: Smoke test demo CLI
+        run: |
+          node dist/cli.js --demo --json > /dev/null
+          node dist/cli.js flame --demo --out /tmp/ctxflame-ci.html
+          node dist/cli.js card --demo --out /tmp/ctxflame-ci.svg

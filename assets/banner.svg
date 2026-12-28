@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="210" viewBox="0 0 960 210" role="img" aria-label="ctxflame — Context Window Flamegraph and Waste Profiler for AI Coding Agents">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070b13" />
+      <stop offset="60%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#1c1117" />
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f97316" />
+      <stop offset="55%" stop-color="#ef4444" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="208" rx="18" fill="url(#bgGrad)" stroke="#243045" stroke-width="1.5" />
+  <rect x="1" y="1" width="958" height="4" rx="2" fill="url(#accentGrad)" />
+
+  <!-- Stylized Mini Flamegraph Bars on Right -->
+  <g transform="translate(610, 44)" opacity="0.95">
+    <rect x="0" y="102" width="22" height="26" rx="4" fill="#6366f1" />
+    <rect x="30" y="92" width="22" height="36" rx="4" fill="#38bdf8" />
+    <rect x="60" y="42" width="22" height="86" rx="4" fill="#f97316" />
+    <rect x="90" y="36" width="22" height="92" rx="4" fill="#f97316" />
+    <rect x="120" y="24" width="22" height="104" rx="4" fill="#ef4444" />
+    <rect x="150" y="18" width="22" height="110" rx="4" fill="#ef4444" />
+    <rect x="180" y="12" width="22" height="116" rx="4" fill="#fbbf24" />
+    <rect x="210" y="6" width="22" height="122" rx="4" fill="#f97316" />
+    <rect x="240" y="0" width="22" height="128" rx="4" fill="#22c55e" />
+    <text x="71" y="34" text-anchor="middle" fill="#fdba74" font-size="11" font-weight="800" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">×14</text>
+    <text x="191" y="4" text-anchor="middle" fill="#fde047" font-size="10" font-weight="800" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">MISS</text>
+  </g>
+
+  <!-- Brand Lockup -->
+  <g transform="translate(46, 52)">
+    <rect x="0" y="0" width="54" height="54" rx="14" fill="url(#accentGrad)" />
+    <path d="M27 11 C31 19 37 22 37 31 C37 37.5 32.5 42 27 42 C21.5 42 17 37.5 17 31 C17 26.5 19.5 23 22 20 C22.2 23.5 24 25 25.5 25.5 C24.5 20.5 25.5 15.5 27 11 Z" fill="#ffffff" />
+    <text x="72" y="38" fill="#f8fafc" font-size="40" font-weight="900" letter-spacing="-1" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif">ctxflame</text>
+  </g>
+
+  <text x="48" y="136" fill="#cbd5e1" font-size="18" font-weight="500" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif">Context Window Flamegraphs &amp; Snowball Tax Profiler for AI Coding Agents</text>
+  <text x="48" y="166" fill="#94a3b8" font-size="13.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">Claude Code · Codex CLI · Gemini CLI   •   0 runtime deps   •   100% local &amp; offline</text>
+</svg>
