@@ -23,19 +23,19 @@ Run directly from GitHub with zero clone or setup:
 
 ```bash
 # Run on the built-in multi-agent demo dataset (no local logs required)
-npx --yes github:AliGohar2151/ctxflame --demo
+npx --yes --allow-git=all github:AliGohar2151/ctxflame --demo
 
 # Generate an interactive offline HTML Context Flamegraph
-npx --yes github:AliGohar2151/ctxflame flame --demo --open
+npx --yes --allow-git=all github:AliGohar2151/ctxflame flame --demo --open
 
 # Scan your real local Claude Code, Codex CLI, and Gemini CLI logs
-npx --yes github:AliGohar2151/ctxflame
+npx --yes --allow-git=all github:AliGohar2151/ctxflame
 ```
 
 Or install globally so you can run `ctxflame` directly:
 
 ```bash
-npm install -g github:AliGohar2151/ctxflame
+npm install -g --allow-git=all github:AliGohar2151/ctxflame
 ctxflame --demo
 ```
 
@@ -68,7 +68,7 @@ When an AI coding agent reads a 41k-token `package-lock.json` on Turn #3 and con
 
 ## Shareable Context Health Card
 
-Generate a crisp dark-mode SVG card for your team docs, PRs, or social posts (`npx --yes github:AliGohar2151/ctxflame card --demo`):
+Generate a crisp dark-mode SVG card for your team docs, PRs, or social posts (`npx --yes --allow-git=all github:AliGohar2151/ctxflame card --demo`):
 
 <p align="center">
   <img src="assets/demo-card.svg" alt="ctxflame Shareable Context Health Card" width="760" />
@@ -89,13 +89,13 @@ Generate a crisp dark-mode SVG card for your team docs, PRs, or social posts (`n
 | **`overkill-model`** | Flagship reasoning models (Opus, o3, GPT-5 Pro) on trivial 0-tool Q&A | Route quick questions/formatting to Haiku, Flash, or `o4-mini` |
 | **`context-rot`** | Uncompacted turns running above 65% context window saturation | Trigger `/compact` or handoff summary before 60% context saturation |
 
-Run `ctxflame detectors` (or `npx --yes github:AliGohar2151/ctxflame detectors`) to inspect every detector's exact formula.
+Run `ctxflame detectors` (or `npx --yes --allow-git=all github:AliGohar2151/ctxflame detectors`) to inspect every detector's exact formula.
 
 ---
 
 ## Commands & Flags
 
-After installing globally (`npm install -g github:AliGohar2151/ctxflame`) or substituting `npx --yes github:AliGohar2151/ctxflame`:
+After installing globally (`npm install -g --allow-git=all github:AliGohar2151/ctxflame`) or substituting `npx --yes --allow-git=all github:AliGohar2151/ctxflame`:
 
 ```bash
 # Default terminal report across all discovered local logs
@@ -147,7 +147,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npx --yes github:AliGohar2151/ctxflame check . --max-tokens 4000 --github-summary
+      - run: npx --yes --allow-git=all github:AliGohar2151/ctxflame check . --max-tokens 4000 --github-summary
 ```
 
 ---
