@@ -3,21 +3,14 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { calculateTurnCost } from '../pricing.js';
 import type { NormalizedSession, SessionTurn, TokenUsage, ToolEvent } from '../types.js';
-import { classifyTool, estimateContentTokens, extractTextPreview, walkFiles } from './utils.js';
-
-interface CodexTokenUsageBlock {
-  input_tokens?: number;
-  cached_input_tokens?: number;
-  output_tokens?: number;
-  reasoning_output_tokens?: number;
-  total_tokens?: number;
-}
-
-interface RawCodexLine {
-  timestamp?: string;
-  type?: string;
-  payload?: Record<string, unknown>;
-}
+import {
+  classifyTool,
+  estimateContentTokens,
+  extractTextPreview,
+  isPlainObject,
+  parseNonNegativeToken,
+  walkFiles,
+} from './utils.js';
 
 export function getDefaultCodexDirs(): string[] {
   const base = process.env.CODEX_HOME ?? path.join(os.homedir(), '.codex');
@@ -42,23 +35,37 @@ export function parseCodexSessionFile(filePath: string): NormalizedSession | nul
   let project = 'codex-workspace';
   let currentModel = 'gpt-5-codex';
   let lastTotalTokens = -1;
+  let prevCumulative = { input: 0, cached: 0, output: 0, reasoning: 0 };
   let lastUserPrompt: string | undefined;
+  let lastTimestamp: string | undefined;
 
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) continue;
 
-    let entry: RawCodexLine;
+    let parsed: unknown;
     try {
-      entry = JSON.parse(trimmed) as RawCodexLine;
+      parsed = JSON.parse(trimmed);
     } catch {
       parseWarnings++;
       continue;
     }
 
-    const payload = entry.payload ?? {};
+    if (!isPlainObject(parsed)) {
+      parseWarnings++;
+      continue;
+    }
 
-    if (entry.type === 'session_meta') {
+    const entryType = typeof parsed.type === 'string' ? parsed.type : undefined;
+    const timestamp = typeof parsed.timestamp === 'string' ? parsed.timestamp : undefined;
+    if (timestamp) lastTimestamp = timestamp;
+    const payload = parsed.payload;
+    if (!isPlainObject(payload)) {
+      if (entryType) parseWarnings++;
+      continue;
+    }
+
+    if (entryType === 'session_meta') {
       if (typeof payload.id === 'string' && payload.id) sessionId = payload.id;
       const cwd =
         (typeof payload.cwd === 'string' && payload.cwd) ||
@@ -70,14 +77,14 @@ export function parseCodexSessionFile(filePath: string): NormalizedSession | nul
       continue;
     }
 
-    if (entry.type === 'turn_context') {
+    if (entryType === 'turn_context') {
       if (typeof payload.model === 'string' && payload.model) {
         currentModel = payload.model;
       }
       continue;
     }
 
-    if (entry.type === 'response_item') {
+    if (entryType === 'response_item') {
       const itemType = payload.type;
       if (itemType === 'message' && payload.role === 'user') {
         const preview = extractTextPreview(payload.content);
@@ -86,21 +93,23 @@ export function parseCodexSessionFile(filePath: string): NormalizedSession | nul
       }
 
       if (itemType === 'function_call' || itemType === 'custom_tool_call') {
-        const name = typeof payload.name === 'string' ? payload.name : 'shell';
+        const name = typeof payload.name === 'string' && payload.name.trim() ? payload.name : 'shell';
         const callId =
-          typeof payload.call_id === 'string' ? payload.call_id : `cx-tool-${turns.length}-${pendingTools.length}`;
+          typeof payload.call_id === 'string' && payload.call_id
+            ? payload.call_id
+            : `cx-tool-${turns.length}-${pendingTools.length}`;
         let parsedArgs: Record<string, unknown> | undefined;
         if (typeof payload.arguments === 'string') {
           try {
             const p = JSON.parse(payload.arguments) as unknown;
-            if (p && typeof p === 'object' && !Array.isArray(p)) {
-              parsedArgs = p as Record<string, unknown>;
+            if (isPlainObject(p)) {
+              parsedArgs = p;
             }
           } catch {
             parsedArgs = { command: payload.arguments };
           }
-        } else if (payload.input && typeof payload.input === 'object') {
-          parsedArgs = payload.input as Record<string, unknown>;
+        } else if (isPlainObject(payload.input)) {
+          parsedArgs = payload.input;
         } else if (typeof payload.input === 'string') {
           parsedArgs = { command: payload.input };
         }
@@ -115,7 +124,7 @@ export function parseCodexSessionFile(filePath: string): NormalizedSession | nul
           turnIndex: turns.length,
         };
         if (classified.target) toolEvent.target = classified.target;
-        if (entry.timestamp) toolEvent.timestamp = entry.timestamp;
+        if (timestamp) toolEvent.timestamp = timestamp;
         pendingTools.push(toolEvent);
         toolByCallId.set(callId, toolEvent);
         continue;
@@ -140,26 +149,84 @@ export function parseCodexSessionFile(filePath: string): NormalizedSession | nul
       }
     }
 
-    if (entry.type === 'event_msg' && payload.type === 'token_count') {
-      const info = payload.info as Record<string, unknown> | undefined;
-      if (!info) continue;
+    if (entryType === 'event_msg' && payload.type === 'token_count') {
+      const info = payload.info;
+      if (!isPlainObject(info)) {
+        parseWarnings++;
+        continue;
+      }
 
-      const totalUsage = info.total_token_usage as CodexTokenUsageBlock | undefined;
-      const lastUsage = (info.last_token_usage ?? totalUsage) as CodexTokenUsageBlock | undefined;
-      if (!lastUsage) continue;
+      const totalUsage = isPlainObject(info.total_token_usage) ? info.total_token_usage : undefined;
+      const lastUsage = isPlainObject(info.last_token_usage) ? info.last_token_usage : undefined;
+      if (!lastUsage && !totalUsage) continue;
 
-      const runningTotal = Number(totalUsage?.total_tokens ?? -1);
+      const totalTokCheck = parseNonNegativeToken(totalUsage?.total_tokens);
+      if (totalTokCheck.invalid) parseWarnings++;
+      const runningTotal = totalUsage?.total_tokens !== undefined ? totalTokCheck.value : -1;
       if (runningTotal > 0 && runningTotal === lastTotalTokens) {
         // Codex occasionally emits duplicate unchanged token_count events.
         continue;
       }
       if (runningTotal > 0) lastTotalTokens = runningTotal;
 
-      const rawInput = Number(lastUsage.input_tokens ?? 0);
-      const cached = Number(lastUsage.cached_input_tokens ?? 0);
+      let rawInput = 0;
+      let cached = 0;
+      let output = 0;
+      let reasoning = 0;
+
+      if (lastUsage) {
+        const inp = parseNonNegativeToken(lastUsage.input_tokens);
+        const cr = parseNonNegativeToken(lastUsage.cached_input_tokens);
+        const out = parseNonNegativeToken(lastUsage.output_tokens);
+        const reas = parseNonNegativeToken(lastUsage.reasoning_output_tokens);
+        if (inp.invalid || cr.invalid || out.invalid || reas.invalid) parseWarnings++;
+        rawInput = inp.value;
+        cached = cr.value;
+        output = out.value;
+        reasoning = reas.value;
+
+        if (totalUsage) {
+          const ti = parseNonNegativeToken(totalUsage.input_tokens);
+          const tc = parseNonNegativeToken(totalUsage.cached_input_tokens);
+          const to = parseNonNegativeToken(totalUsage.output_tokens);
+          const tr = parseNonNegativeToken(totalUsage.reasoning_output_tokens);
+          prevCumulative = {
+            input: Math.max(prevCumulative.input, ti.value),
+            cached: Math.max(prevCumulative.cached, tc.value),
+            output: Math.max(prevCumulative.output, to.value),
+            reasoning: Math.max(prevCumulative.reasoning, tr.value),
+          };
+        }
+      } else if (totalUsage) {
+        // Cumulative-only event: diff against previous cumulative totals so we never double-count.
+        const ti = parseNonNegativeToken(totalUsage.input_tokens);
+        const tc = parseNonNegativeToken(totalUsage.cached_input_tokens);
+        const to = parseNonNegativeToken(totalUsage.output_tokens);
+        const tr = parseNonNegativeToken(totalUsage.reasoning_output_tokens);
+        if (ti.invalid || tc.invalid || to.invalid || tr.invalid) parseWarnings++;
+
+        rawInput = Math.max(0, ti.value - prevCumulative.input);
+        cached = Math.max(0, tc.value - prevCumulative.cached);
+        output = Math.max(0, to.value - prevCumulative.output);
+        reasoning = Math.max(0, tr.value - prevCumulative.reasoning);
+
+        prevCumulative = {
+          input: Math.max(prevCumulative.input, ti.value),
+          cached: Math.max(prevCumulative.cached, tc.value),
+          output: Math.max(prevCumulative.output, to.value),
+          reasoning: Math.max(prevCumulative.reasoning, tr.value),
+        };
+
+        if (rawInput === 0 && output === 0 && cached === 0) {
+          continue;
+        }
+      }
+
+      if (cached > rawInput) {
+        parseWarnings++;
+        cached = rawInput;
+      }
       const uncachedInput = Math.max(0, rawInput - cached);
-      const output = Number(lastUsage.output_tokens ?? 0);
-      const reasoning = Number(lastUsage.reasoning_output_tokens ?? 0);
 
       const usage: TokenUsage = {
         input: uncachedInput,
@@ -184,7 +251,35 @@ export function parseCodexSessionFile(filePath: string): NormalizedSession | nul
         contextSize: uncachedInput + cached,
         tools: attachedTools,
       };
-      if (entry.timestamp) turn.timestamp = entry.timestamp;
+      if (timestamp) turn.timestamp = timestamp;
+      if (lastUserPrompt) turn.userPromptPreview = lastUserPrompt;
+      turns.push(turn);
+    }
+  }
+
+  // Flush trailing tool calls emitted after the last token_count event so they are never dropped.
+  if (pendingTools.length > 0) {
+    if (turns.length > 0) {
+      const lastTurn = turns[turns.length - 1]!;
+      for (const tool of pendingTools.splice(0, pendingTools.length)) {
+        lastTurn.tools.push({ ...tool, turnIndex: lastTurn.index });
+      }
+    } else {
+      const usage: TokenUsage = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
+      const attached = pendingTools.splice(0, pendingTools.length).map((t) => ({
+        ...t,
+        turnIndex: 0,
+      }));
+      const turn: SessionTurn = {
+        index: 0,
+        id: 'codex-0',
+        model: currentModel,
+        usage,
+        costUsd: 0,
+        contextSize: 0,
+        tools: attached,
+      };
+      if (lastTimestamp) turn.timestamp = lastTimestamp;
       if (lastUserPrompt) turn.userPromptPreview = lastUserPrompt;
       turns.push(turn);
     }

@@ -11,6 +11,7 @@ function escapeXml(str: string): string {
 }
 
 function gradeAccent(grade: HealthGrade): string {
+  if (grade === 'N/A') return '#64748b';
   if (grade === 'A+' || grade === 'A') return '#22c55e';
   if (grade === 'B') return '#38bdf8';
   if (grade === 'C') return '#f59e0b';
@@ -30,7 +31,9 @@ export function renderSvgHealthCard(report: AnalysisReport): string {
   const accent = gradeAccent(t.grade);
   const radius = 44;
   const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - Math.max(0.05, Math.min(1, t.healthScore / 100)));
+  const scoreRatio = t.healthScore === null ? 0 : Math.max(0.05, Math.min(1, t.healthScore / 100));
+  const dashOffset = circumference * (1 - scoreRatio);
+  const scoreSubtext = t.healthScore === null ? 'no data' : `${t.healthScore}/100`;
 
   const topFindings = report.findings.slice(0, 3);
   const agentsList = report.byAgent.map((a) => a.agent).join(' · ') || 'local traces';
@@ -81,7 +84,7 @@ export function renderSvgHealthCard(report: AnalysisReport): string {
       stroke-dashoffset="${dashOffset.toFixed(1)}"
       stroke-linecap="round" transform="rotate(-90)" />
     <text x="0" y="-2" text-anchor="middle" fill="#f8fafc" font-size="26" font-weight="800" font-family="ui-sans-serif, system-ui, sans-serif">${escapeXml(t.grade)}</text>
-    <text x="0" y="18" text-anchor="middle" fill="#94a3b8" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">${t.healthScore}/100</text>
+    <text x="0" y="18" text-anchor="middle" fill="#94a3b8" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">${escapeXml(scoreSubtext)}</text>
   </g>
 
   <!-- KPI Cards -->

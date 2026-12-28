@@ -3,6 +3,18 @@ import * as path from 'node:path';
 import { estimateTokens } from '../pricing.js';
 import type { ToolKind } from '../types.js';
 
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function parseNonNegativeToken(raw: unknown): { value: number; invalid: boolean } {
+  if (raw === undefined) return { value: 0, invalid: false };
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) {
+    return { value: 0, invalid: true };
+  }
+  return { value: Math.round(raw), invalid: false };
+}
+
 export function walkFiles(dir: string, matcher: (filePath: string) => boolean, maxDepth = 6): string[] {
   const results: string[] = [];
   if (!fs.existsSync(dir)) return results;
@@ -30,8 +42,9 @@ export function walkFiles(dir: string, matcher: (filePath: string) => boolean, m
   return results;
 }
 
-export function classifyTool(name: string, args?: Record<string, unknown>): { kind: ToolKind; target?: string } {
-  const lower = name.toLowerCase();
+export function classifyTool(name: unknown, args?: Record<string, unknown>): { kind: ToolKind; target?: string } {
+  const lower = typeof name === 'string' ? name.toLowerCase() : '';
+  if (!lower) return withTarget('other', extractTarget(args));
 
   if (lower.startsWith('mcp__') || lower.includes('mcp_')) {
     return withTarget('mcp', extractTarget(args));

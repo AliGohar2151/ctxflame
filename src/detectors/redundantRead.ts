@@ -34,9 +34,10 @@ export const redundantReadDetector: WasteDetector = {
       for (const r of redundantReads) {
         const turn = session.turns[r.turnIndex];
         if (!turn) continue;
+        const tok = r.resultTokens;
+        if (tok <= 0) continue;
         const pricing = getModelPricing(turn.model);
         const remaining = countTurnsUntilCompaction(session, r.turnIndex);
-        const tok = Math.max(400, r.resultTokens);
         const insertionRate = session.agent === 'claude-code' ? pricing.cacheWritePerM : pricing.inputPerM;
         wastedTokens += tok * (1 + remaining);
         wastedUsd += (tok / 1_000_000) * (insertionRate + remaining * pricing.cacheReadPerM);

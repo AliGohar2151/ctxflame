@@ -692,11 +692,14 @@ export function renderFlamegraphHtml(report: AnalysisReport): string {
 
       // KPI Strip
       const t = report.totals;
-      const gradeColor = t.healthScore >= 88 ? 'var(--ok)' : t.healthScore >= 72 ? 'var(--sky)' : t.healthScore >= 55 ? 'var(--warn)' : 'var(--danger)';
+      const gradeColor = t.healthScore === null ? 'var(--subtle)' : t.healthScore >= 88 ? 'var(--ok)' : t.healthScore >= 72 ? 'var(--sky)' : t.healthScore >= 55 ? 'var(--warn)' : 'var(--danger)';
+      const scoreHtml = t.healthScore === null
+        ? 'N/A'
+        : t.healthScore + '<span style="font-size:0.95rem;color:var(--muted)">/100</span>';
       document.getElementById('kpi-grid').innerHTML = [
         '<div class="card kpi-card"><span class="kpi-label">Context Health</span>' +
           '<div class="kpi-grade"><div class="grade-badge" style="border-color:' + gradeColor + '; color:' + gradeColor + '">' + esc(t.grade) + '</div>' +
-          '<div><div class="kpi-value">' + t.healthScore + '<span style="font-size:0.95rem;color:var(--muted)">/100</span></div>' +
+          '<div><div class="kpi-value">' + scoreHtml + '</div>' +
           '<div class="kpi-sub">' + report.findings.length + ' waste finding(s)</div></div></div></div>',
         '<div class="card kpi-card"><span class="kpi-label">Estimated Spend</span>' +
           '<div class="kpi-value">' + fmtUsd(t.spendUsd) + '</div>' +
@@ -793,7 +796,7 @@ export function renderFlamegraphHtml(report: AnalysisReport): string {
           const xCenter = padLeft + i * colW + colW / 2;
           const xBar = xCenter - barW / 2;
           const isSelected = i === activeTurnIdx;
-          const hasColdMiss = frame.layers.some(function (l) { return l.category === 'cache_miss'; });
+          const hasColdMiss = Boolean(frame.coldCacheMiss);
 
           parts.push('<g class="turn-col' + (isSelected ? ' selected' : '') + '" data-tidx="' + i + '" tabindex="0" role="button" aria-label="Turn ' + (frame.turnIndex + 1) + ', ' + fmtTok(frame.totalContext) + ' tokens, ' + fmtUsd(frame.costUsd) + '">');
           parts.push('<rect class="turn-hover-bg" x="' + (xBar - 4).toFixed(1) + '" y="' + (padTop - 4) + '" width="' + (barW + 8).toFixed(1) + '" height="' + (chartH + 8) + '" rx="6" fill="transparent" />');
@@ -804,8 +807,7 @@ export function renderFlamegraphHtml(report: AnalysisReport): string {
           }
 
           let yCursor = padTop + chartH;
-          const stackLayers = frame.layers.filter(function (l) { return l.category !== 'cache_miss'; });
-          stackLayers.forEach(function (layer) {
+          frame.layers.forEach(function (layer) {
             const h = Math.max(2, (layer.tokens / maxCtx) * chartH);
             yCursor -= h;
             const color = LAYER_COLORS[layer.category] || '#94a3b8';
@@ -863,6 +865,12 @@ export function renderFlamegraphHtml(report: AnalysisReport): string {
             '</div>'
           : '';
 
+        const coldMissHtml = frame.coldCacheMiss
+          ? '<div style="margin-top:8px; padding:8px 10px; border-radius:8px; background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.4); font-size:0.82rem; color:var(--warn);">' +
+              '<strong>Cold Cache Miss Overlay:</strong> ' + fmtTok(frame.coldCacheMiss.coldTokens) + ' prefix tokens rewritten cold' +
+            '</div>'
+          : '';
+
         const layersHtml = frame.layers.map(function (l) {
           const pct = frame.totalContext > 0 ? Math.min(100, (l.tokens / frame.totalContext) * 100) : 0;
           const color = LAYER_COLORS[l.category] || '#94a3b8';
@@ -883,6 +891,7 @@ export function renderFlamegraphHtml(report: AnalysisReport): string {
               '<div><div class="kv-label">Output Tokens</div><div class="kv-val">' + fmtTok(frame.outputTokens) + '</div></div>' +
             '</div>' +
             topToolHtml +
+            coldMissHtml +
           '</div>' +
           '<div>' +
             '<h3>Context Layer Composition</h3>' +

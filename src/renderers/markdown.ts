@@ -1,9 +1,24 @@
 import { formatTokensCompact, formatUsd } from '../detectors/types.js';
 import type { AnalysisReport, RepoCheckReport } from '../types.js';
 
+/**
+ * Escapes untrusted text for safe embedding inside GitHub-Flavored Markdown
+ * tables and summaries (prevents raw HTML injection and table row breakouts).
+ */
+export function escapeMarkdown(str: string): string {
+  return str
+    .replace(/\r?\n/g, ' ')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\|/g, '\\|')
+    .replace(/`/g, '\\`');
+}
+
 export function renderMarkdownReport(report: AnalysisReport): string {
   const t = report.totals;
   const lines: string[] = [];
+  const scoreDisplay = t.healthScore === null ? 'N/A' : `${t.grade} (${t.healthScore}/100)`;
 
   lines.push(`## 🔥 ctxflame Context Health Report${report.isDemo ? ' (Demo)' : ''}`);
   lines.push('');
@@ -12,7 +27,7 @@ export function renderMarkdownReport(report: AnalysisReport): string {
   );
   lines.push(`| :--- | ---: | ---: | ---: | ---: |`);
   lines.push(
-    `| **${t.grade} (${t.healthScore}/100)** | ${formatUsd(t.spendUsd)} | **${formatUsd(t.recoverableWasteUsd)}** (${t.wastePercent.toFixed(1)}%) | ${(t.cacheHitRate * 100).toFixed(1)}% | ${t.sessions} / ${t.turns} |`,
+    `| **${scoreDisplay}** | ${formatUsd(t.spendUsd)} | **${formatUsd(t.recoverableWasteUsd)}** (${t.wastePercent.toFixed(1)}%) | ${(t.cacheHitRate * 100).toFixed(1)}% | ${t.sessions} / ${t.turns} |`,
   );
   lines.push('');
 
@@ -23,7 +38,7 @@ export function renderMarkdownReport(report: AnalysisReport): string {
     lines.push('| :--- | :--- | :--- | ---: | :--- |');
     for (const f of report.findings.slice(0, 12)) {
       lines.push(
-        `| \`${f.severity.toUpperCase()}\` | \`${f.detector}\` | ${f.title.replace(/\|/g, '\\|')} | **${formatUsd(f.wastedUsd)}** | ${f.fix.replace(/\|/g, '\\|')} |`,
+        `| \`${f.severity.toUpperCase()}\` | \`${f.detector}\` | ${escapeMarkdown(f.title)} | **${formatUsd(f.wastedUsd)}** | ${escapeMarkdown(f.fix)} |`,
       );
     }
     lines.push('');
@@ -33,7 +48,9 @@ export function renderMarkdownReport(report: AnalysisReport): string {
     lines.push('### Prioritized Fix Playbook');
     lines.push('');
     for (const fix of report.fixes) {
-      lines.push(`- **${fix.title}** (~${formatUsd(fix.estimatedSavingsUsd)} saved): ${fix.action}`);
+      lines.push(
+        `- **${escapeMarkdown(fix.title)}** (~${formatUsd(fix.estimatedSavingsUsd)} saved): ${escapeMarkdown(fix.action)}`,
+      );
     }
     lines.push('');
   }
@@ -56,14 +73,16 @@ export function renderRepoCheckMarkdown(check: RepoCheckReport): string {
     lines.push('| :--- | ---: | ---: | :--- |');
     for (const f of check.files) {
       lines.push(
-        `| \`${f.relativePath}\` | ${formatTokensCompact(f.estimatedTokens)} | ${(f.bytes / 1024).toFixed(1)} KB | \`${f.status.toUpperCase()}\` |`,
+        `| \`${escapeMarkdown(f.relativePath)}\` | ${formatTokensCompact(f.estimatedTokens)} | ${(f.bytes / 1024).toFixed(1)} KB | \`${f.status.toUpperCase()}\` |`,
       );
     }
     lines.push('');
   }
 
   if (check.unignoredHeavyPaths.length > 0) {
-    lines.push(`**Unignored heavy paths:** ${check.unignoredHeavyPaths.map((p) => `\`${p}\``).join(', ')}`);
+    lines.push(
+      `**Unignored heavy paths:** ${check.unignoredHeavyPaths.map((p) => `\`${escapeMarkdown(p)}\``).join(', ')}`,
+    );
     lines.push('');
   }
 

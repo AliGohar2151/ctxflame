@@ -8,30 +8,10 @@ import {
   decodeClaudeProjectDir,
   estimateContentTokens,
   extractTextPreview,
+  isPlainObject,
+  parseNonNegativeToken,
   walkFiles,
 } from './utils.js';
-
-interface RawClaudeLine {
-  type?: string;
-  subtype?: string;
-  timestamp?: string;
-  sessionId?: string;
-  requestId?: string;
-  isSidechain?: boolean;
-  cwd?: string;
-  message?: {
-    id?: string;
-    role?: string;
-    model?: string;
-    content?: unknown;
-    usage?: {
-      input_tokens?: number;
-      output_tokens?: number;
-      cache_creation_input_tokens?: number;
-      cache_read_input_tokens?: number;
-    };
-  };
-}
 
 interface PendingTurn {
   key: string;
@@ -85,41 +65,48 @@ export function parseClaudeSessionFile(filePath: string): NormalizedSession | nu
     const trimmed = line.trim();
     if (!trimmed) continue;
 
-    let entry: RawClaudeLine;
+    let parsed: unknown;
     try {
-      entry = JSON.parse(trimmed) as RawClaudeLine;
+      parsed = JSON.parse(trimmed);
     } catch {
       parseWarnings++;
       continue;
     }
 
-    if (entry.sessionId && typeof entry.sessionId === 'string') {
-      sessionId = entry.sessionId;
+    if (!isPlainObject(parsed)) {
+      parseWarnings++;
+      continue;
     }
-    if (entry.cwd && typeof entry.cwd === 'string') {
-      const segs = entry.cwd.replace(/\\/g, '/').split('/').filter(Boolean);
+
+    if (typeof parsed.sessionId === 'string' && parsed.sessionId) {
+      sessionId = parsed.sessionId;
+    }
+    if (typeof parsed.cwd === 'string' && parsed.cwd) {
+      const segs = parsed.cwd.replace(/\\/g, '/').split('/').filter(Boolean);
       if (segs.length > 0) project = segs[segs.length - 1]!;
     }
 
-    if (entry.type === 'system' && entry.subtype === 'compact_boundary') {
+    if (parsed.type === 'system' && parsed.subtype === 'compact_boundary') {
       pendingCompaction = true;
       continue;
     }
 
-    const msg = entry.message;
-    if (!msg) continue;
+    const msg = parsed.message;
+    if (!isPlainObject(msg)) continue;
+
+    const entryType = typeof parsed.type === 'string' ? parsed.type : undefined;
+    const timestamp = typeof parsed.timestamp === 'string' ? parsed.timestamp : undefined;
 
     // User messages carry user prompt previews AND tool_result blocks
-    if (entry.type === 'user' || msg.role === 'user') {
+    if (entryType === 'user' || msg.role === 'user') {
       if (Array.isArray(msg.content)) {
         for (const block of msg.content) {
-          if (!block || typeof block !== 'object') continue;
-          const rec = block as Record<string, unknown>;
-          if (rec.type === 'tool_result' && typeof rec.tool_use_id === 'string') {
-            const existingTool = toolById.get(rec.tool_use_id);
+          if (!isPlainObject(block)) continue;
+          if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') {
+            const existingTool = toolById.get(block.tool_use_id);
             if (existingTool) {
-              existingTool.resultTokens = estimateContentTokens(rec.content);
-              if (rec.is_error === true) {
+              existingTool.resultTokens = estimateContentTokens(block.content);
+              if (block.is_error === true) {
                 existingTool.isError = true;
               }
             }
@@ -134,12 +121,12 @@ export function parseClaudeSessionFile(filePath: string): NormalizedSession | nu
     }
 
     // Assistant messages carry token usage and tool_use blocks
-    if (entry.type === 'assistant' || msg.role === 'assistant') {
-      const rawUsage = msg.usage;
+    if (entryType === 'assistant' || msg.role === 'assistant') {
+      const rawUsage = isPlainObject(msg.usage) ? msg.usage : undefined;
       const model = typeof msg.model === 'string' && msg.model ? msg.model : 'claude-sonnet-4-5';
       const dedupeKey =
         (typeof msg.id === 'string' && msg.id) ||
-        (typeof entry.requestId === 'string' && entry.requestId) ||
+        (typeof parsed.requestId === 'string' && parsed.requestId) ||
         `anon-${++anonymousCounter}`;
 
       let pending = turnMap.get(dedupeKey);
@@ -149,57 +136,58 @@ export function parseClaudeSessionFile(filePath: string): NormalizedSession | nu
           id: dedupeKey,
           model,
           usage: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 },
-          isSidechain: entry.isSidechain === true,
+          isSidechain: parsed.isSidechain === true,
           compactionBefore: pendingCompaction,
           assistantTextLength: 0,
           tools: [],
         };
-        if (entry.timestamp) pending.timestamp = entry.timestamp;
+        if (timestamp) pending.timestamp = timestamp;
         if (lastUserPrompt) pending.userPromptPreview = lastUserPrompt;
         pendingCompaction = false;
         turnMap.set(dedupeKey, pending);
         turnOrder.push(dedupeKey);
       }
 
-      // Deduplicate: Claude Code repeats full response usage across content-block lines.
-      // Taking the max observed values for a response id avoids 2-3x overcounting.
       if (rawUsage) {
-        pending.usage.input = Math.max(pending.usage.input, Number(rawUsage.input_tokens ?? 0));
-        pending.usage.output = Math.max(pending.usage.output, Number(rawUsage.output_tokens ?? 0));
-        pending.usage.cacheWrite = Math.max(
-          pending.usage.cacheWrite,
-          Number(rawUsage.cache_creation_input_tokens ?? 0),
-        );
-        pending.usage.cacheRead = Math.max(
-          pending.usage.cacheRead,
-          Number(rawUsage.cache_read_input_tokens ?? 0),
-        );
+        const inp = parseNonNegativeToken(rawUsage.input_tokens);
+        const out = parseNonNegativeToken(rawUsage.output_tokens);
+        const cw = parseNonNegativeToken(rawUsage.cache_creation_input_tokens);
+        const cr = parseNonNegativeToken(rawUsage.cache_read_input_tokens);
+        if (inp.invalid || out.invalid || cw.invalid || cr.invalid) {
+          parseWarnings++;
+        }
+        pending.usage.input = Math.max(pending.usage.input, inp.value);
+        pending.usage.output = Math.max(pending.usage.output, out.value);
+        pending.usage.cacheWrite = Math.max(pending.usage.cacheWrite, cw.value);
+        pending.usage.cacheRead = Math.max(pending.usage.cacheRead, cr.value);
       }
-      if (entry.timestamp && !pending.timestamp) {
-        pending.timestamp = entry.timestamp;
+      if (timestamp && !pending.timestamp) {
+        pending.timestamp = timestamp;
       }
       if (model) {
         pending.model = model;
       }
 
-      // Extract tool_use blocks and assistant text length
       if (Array.isArray(msg.content)) {
         for (const block of msg.content) {
-          if (!block || typeof block !== 'object') continue;
-          const rec = block as Record<string, unknown>;
-          if (rec.type === 'text' && typeof rec.text === 'string') {
-            pending.assistantTextLength += rec.text.length;
-          } else if (rec.type === 'tool_use' && typeof rec.name === 'string') {
-            const toolId = typeof rec.id === 'string' ? rec.id : `${dedupeKey}-tool-${pending.tools.length}`;
+          if (!isPlainObject(block)) continue;
+          if (block.type === 'text' && typeof block.text === 'string') {
+            pending.assistantTextLength += block.text.length;
+          } else if (block.type === 'tool_use') {
+            if (typeof block.name !== 'string' || !block.name.trim()) {
+              parseWarnings++;
+              continue;
+            }
+            const toolId =
+              typeof block.id === 'string' && block.id
+                ? block.id
+                : `${dedupeKey}-tool-${pending.tools.length}`;
             if (!toolById.has(toolId)) {
-              const args =
-                rec.input && typeof rec.input === 'object' && !Array.isArray(rec.input)
-                  ? (rec.input as Record<string, unknown>)
-                  : undefined;
-              const classified = classifyTool(rec.name, args);
+              const args = isPlainObject(block.input) ? block.input : undefined;
+              const classified = classifyTool(block.name, args);
               const toolEvent: ToolEvent = {
                 id: toolId,
-                name: rec.name,
+                name: block.name,
                 kind: classified.kind,
                 resultTokens: 0,
                 isError: false,

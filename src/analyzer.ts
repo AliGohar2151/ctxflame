@@ -36,6 +36,7 @@ function buildFlameFrames(session: NormalizedSession): TurnFlameFrame[] {
   const frames: TurnFlameFrame[] = [];
   const mainTurns = session.turns.filter((t) => !t.isSidechain);
 
+  const cachingActive = mainTurns.some((t) => t.usage.cacheRead > 0 || t.usage.cacheWrite > 0);
   let baselineSystem = 0;
   let accumReads = 0;
   let accumShell = 0;
@@ -60,12 +61,12 @@ function buildFlameFrames(session: NormalizedSession): TurnFlameFrame[] {
 
     let topTool: TurnFlameFrame['topTool'];
     for (const tool of turn.tools) {
-      const tok = Math.max(150, tool.resultTokens);
+      const tok = Math.max(0, tool.resultTokens);
       if (tool.kind === 'read') accumReads += tok;
       else accumShell += tok;
 
       const mult = 1 + countTurnsUntilCompaction(session, turn.index);
-      if (!topTool || tok * mult > topTool.resultTokens * topTool.snowballMultiplier) {
+      if (tok > 0 && (!topTool || tok * mult > topTool.resultTokens * topTool.snowballMultiplier)) {
         topTool = {
           name: tool.name,
           resultTokens: tok,
@@ -75,19 +76,25 @@ function buildFlameFrames(session: NormalizedSession): TurnFlameFrame[] {
       }
     }
 
-    const totalContext = Math.max(1, turn.contextSize);
+    const totalContext = Math.max(0, turn.contextSize);
+    const denom = Math.max(1, totalContext);
     const cacheHitRatio =
       totalContext > 0 ? Math.min(1, Math.max(0, turn.usage.cacheRead / totalContext)) : 0;
     const prefixRetention = prevContextSize > 0 ? turn.usage.cacheRead / prevContextSize : 1;
     const isColdMiss =
+      cachingActive &&
       turn.index > 0 &&
       !turn.compactionBefore &&
       prevContextSize >= 10_000 &&
+      totalContext >= prevContextSize * 0.75 &&
       prefixRetention < 0.5 &&
       totalContext >= 10_000;
+    const coldTokens = isColdMiss
+      ? Math.min(Math.max(0, prevContextSize - turn.usage.cacheRead), turn.usage.input + turn.usage.cacheWrite)
+      : 0;
     prevContextSize = totalContext;
 
-    // Normalize estimated layer breakdown so layers sum accurately to totalContext
+    // Normalize estimated layer breakdown so layers sum strictly to totalContext (100%)
     const rawTotal = Math.max(1, baselineSystem + accumReads + accumShell + accumUser + accumAssistant);
     const scale = totalContext / rawTotal;
     const sysTok = Math.round(baselineSystem * scale);
@@ -100,43 +107,42 @@ function buildFlameFrames(session: NormalizedSession): TurnFlameFrame[] {
       {
         category: 'system',
         tokens: sysTok,
-        costUsd: turn.costUsd * (sysTok / totalContext),
+        costUsd: turn.costUsd * (sysTok / denom),
         label: 'System & Rules',
       },
       {
         category: 'tool_reads',
         tokens: readTok,
-        costUsd: turn.costUsd * (readTok / totalContext),
+        costUsd: turn.costUsd * (readTok / denom),
         label: 'File Reads',
       },
       {
         category: 'shell_outputs',
         tokens: shellTok,
-        costUsd: turn.costUsd * (shellTok / totalContext),
+        costUsd: turn.costUsd * (shellTok / denom),
         label: 'Shell & Search Outputs',
       },
       {
         category: 'user',
         tokens: userTok,
-        costUsd: turn.costUsd * (userTok / totalContext),
+        costUsd: turn.costUsd * (userTok / denom),
         label: 'User Prompts',
       },
       {
         category: 'assistant',
         tokens: asstTok,
-        costUsd: turn.costUsd * (asstTok / totalContext),
+        costUsd: turn.costUsd * (asstTok / denom),
         label: 'Prior Assistant Turns',
       },
     ];
     const layers: FlameLayer[] = baseLayers.filter((l) => l.tokens > 0);
-
-    if (isColdMiss) {
-      layers.push({
-        category: 'cache_miss',
-        tokens: Math.round(turn.usage.input + turn.usage.cacheWrite),
-        costUsd: turn.costUsd * 0.65,
-        label: 'Cold Cache Rewrite',
-      });
+    // Reconcile any +/- 1 rounding drift on the largest layer so sum(layers) === totalContext
+    if (layers.length > 0) {
+      const layerSum = layers.reduce((acc, l) => acc + l.tokens, 0);
+      const drift = totalContext - layerSum;
+      if (drift !== 0) {
+        layers[0]!.tokens = Math.max(0, layers[0]!.tokens + drift);
+      }
     }
 
     const frame: TurnFlameFrame = {
@@ -149,6 +155,12 @@ function buildFlameFrames(session: NormalizedSession): TurnFlameFrame[] {
       compactionBefore: turn.compactionBefore === true,
       layers,
     };
+    if (isColdMiss && coldTokens >= 10_000) {
+      frame.coldCacheMiss = {
+        coldTokens,
+        estimatedExtraUsd: turn.costUsd * 0.65,
+      };
+    }
     if (turn.timestamp) frame.timestamp = turn.timestamp;
     if (topTool) frame.topTool = topTool;
     frames.push(frame);
@@ -293,7 +305,7 @@ export function analyzeSessions(sessions: NormalizedSession[], options: { isDemo
 
     allFindings.push(...scaledFindings);
 
-    const wastePercent = sessionSpend > 0 ? (cappedWaste / sessionSpend) * 100 : 0;
+    const wastePercent = sessionSpend > 0 ? Math.round(((cappedWaste / sessionSpend) * 100) * 100) / 100 : 0;
     const cacheHitRate = sessionPromptTokens > 0 ? sessionCacheRead / sessionPromptTokens : 0;
     const highCount = scaledFindings.filter((f) => f.severity === 'high').length;
     const healthScore = computeHealthScore(wastePercent, cacheHitRate, highCount);
@@ -342,10 +354,11 @@ export function analyzeSessions(sessions: NormalizedSession[], options: { isDemo
 
   const totalPrompt = totalInput + totalCacheWrite + totalCacheRead;
   const overallCacheHitRate = totalPrompt > 0 ? totalCacheRead / totalPrompt : 0;
-  const overallWastePercent = totalSpend > 0 ? (totalWaste / totalSpend) * 100 : 0;
+  const overallWastePercent = totalSpend > 0 ? Math.round(((totalWaste / totalSpend) * 100) * 100) / 100 : 0;
   const overallHigh = allFindings.filter((f) => f.severity === 'high').length;
   const overallHealth =
-    sessions.length === 0 ? 100 : computeHealthScore(overallWastePercent, overallCacheHitRate, overallHigh);
+    sessions.length === 0 ? null : computeHealthScore(overallWastePercent, overallCacheHitRate, overallHigh);
+  const overallGrade: HealthGrade = overallHealth === null ? 'N/A' : scoreToGrade(overallHealth);
 
   const byAgent: AgentBreakdown[] = [...agentMap.entries()]
     .map(([agent, b]) => ({
@@ -375,7 +388,7 @@ export function analyzeSessions(sessions: NormalizedSession[], options: { isDemo
       wastePercent: overallWastePercent,
       cacheHitRate: overallCacheHitRate,
       healthScore: overallHealth,
-      grade: scoreToGrade(overallHealth),
+      grade: overallGrade,
     },
     byAgent,
     sessions: sessionSummaries,

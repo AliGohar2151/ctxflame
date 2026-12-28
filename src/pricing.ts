@@ -123,6 +123,57 @@ const DEFAULT_PRICING: Record<string, ModelPricing> = {
 let customOverridesCache: Record<string, Partial<ModelPricing>> | null = null;
 let customOverridesPath: string | undefined;
 
+export function resetPricingCache(): void {
+  customOverridesCache = null;
+  customOverridesPath = undefined;
+}
+
+function validatePricingOverride(
+  modelKey: string,
+  raw: unknown,
+  warnings: string[],
+): Partial<ModelPricing> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    warnings.push(`CTXFLAME_PRICES: ignoring non-object entry for "${modelKey}"`);
+    return null;
+  }
+  const rec = raw as Record<string, unknown>;
+  const clean: Partial<ModelPricing> = {};
+
+  if (typeof rec.family === 'string' && rec.family.trim()) {
+    clean.family = rec.family.trim();
+  }
+  if (typeof rec.isFlagship === 'boolean') {
+    clean.isFlagship = rec.isFlagship;
+  }
+
+  const rateFields = ['inputPerM', 'outputPerM', 'cacheWritePerM', 'cacheReadPerM'] as const;
+  for (const field of rateFields) {
+    if (rec[field] === undefined) continue;
+    const val = rec[field];
+    if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+      clean[field] = val;
+    } else {
+      warnings.push(
+        `CTXFLAME_PRICES: ignoring invalid "${modelKey}.${field}" (${String(val)}; expected finite number >= 0)`,
+      );
+    }
+  }
+
+  if (rec.contextWindow !== undefined) {
+    const cw = rec.contextWindow;
+    if (typeof cw === 'number' && Number.isFinite(cw) && cw > 0) {
+      clean.contextWindow = Math.round(cw);
+    } else {
+      warnings.push(
+        `CTXFLAME_PRICES: ignoring invalid "${modelKey}.contextWindow" (${String(cw)}; expected finite number > 0)`,
+      );
+    }
+  }
+
+  return clean;
+}
+
 function loadCustomOverrides(): Record<string, Partial<ModelPricing>> {
   const envPath = process.env.CTXFLAME_PRICES;
   if (envPath === customOverridesPath && customOverridesCache !== null) {
@@ -133,17 +184,31 @@ function loadCustomOverrides(): Record<string, Partial<ModelPricing>> {
     customOverridesCache = {};
     return customOverridesCache;
   }
+  const warnings: string[] = [];
+  const validated: Record<string, Partial<ModelPricing>> = {};
   try {
     const raw = fs.readFileSync(envPath, 'utf8');
     const parsed = JSON.parse(raw) as unknown;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      customOverridesCache = parsed as Record<string, Partial<ModelPricing>>;
-      return customOverridesCache;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      warnings.push(`CTXFLAME_PRICES: "${envPath}" must contain a JSON object; using default prices.`);
+    } else {
+      for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+        const entry = validatePricingOverride(key, val, warnings);
+        if (entry && Object.keys(entry).length > 0) {
+          validated[key] = entry;
+        }
+      }
     }
-  } catch {
-    // Ignore invalid custom override file and fall back to defaults.
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    warnings.push(`CTXFLAME_PRICES: failed to load "${envPath}" (${msg}); using default prices.`);
   }
-  customOverridesCache = {};
+
+  for (const w of warnings) {
+    process.stderr.write(`Warning: ${w}\n`);
+  }
+
+  customOverridesCache = validated;
   return customOverridesCache;
 }
 

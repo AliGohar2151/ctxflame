@@ -39,27 +39,66 @@ function collectDirectoryMarkdown(rootDir: string, relDir: string, exts: string[
   return results;
 }
 
-function readIgnoreEntries(rootDir: string): Set<string> {
-  const entries = new Set<string>();
+function globToRegex(pattern: string): RegExp {
+  let escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  escaped = escaped.replace(/\*\*/g, '.*').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]');
+  return new RegExp(`^${escaped}$`);
+}
+
+export function matchesIgnorePattern(candidate: string, rawPattern: string): boolean {
+  let pat = rawPattern.trim().replace(/\\/g, '/');
+  if (!pat || pat.startsWith('#') || pat.startsWith('!')) return false;
+
+  // Strip leading ./, leading /, leading **/, and trailing /**, /*, /
+  pat = pat.replace(/^\.\//, '').replace(/^\/+/, '');
+  while (pat.startsWith('**/')) {
+    pat = pat.slice(3);
+  }
+  pat = pat.replace(/\/\*\*$/, '').replace(/\/\*$/, '').replace(/\/+$/, '');
+  if (!pat) return false;
+
+  const normCandidate = candidate.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (pat === normCandidate) return true;
+  if (globToRegex(pat).test(normCandidate)) return true;
+  if (normCandidate.includes('/') && globToRegex(pat).test(path.posix.basename(normCandidate))) {
+    return true;
+  }
+  return false;
+}
+
+function readIgnorePatterns(rootDir: string): string[] {
+  const patterns: string[] = [];
   for (const ignoreName of ['.claudeignore', '.geminiignore', '.cursorignore']) {
     const full = path.join(rootDir, ignoreName);
     if (!fs.existsSync(full)) continue;
     try {
       const lines = fs.readFileSync(full, 'utf8').split(/\r?\n/);
       for (const raw of lines) {
-        const clean = raw.trim().replace(/\/+$/, '');
-        if (clean && !clean.startsWith('#')) entries.add(clean);
+        const clean = raw.trim();
+        if (clean && !clean.startsWith('#')) patterns.push(clean);
       }
     } catch {
       // Ignore unreadable ignore file
     }
   }
-  return entries;
+  return patterns;
 }
 
 export function auditRepository(rootDir: string, options: { maxTokens?: number } = {}): RepoCheckReport {
   const resolvedRoot = path.resolve(rootDir);
+
+  if (!fs.existsSync(resolvedRoot)) {
+    throw new Error(`Target directory does not exist: ${rootDir}`);
+  }
+  const rootStat = fs.statSync(resolvedRoot);
+  if (!rootStat.isDirectory()) {
+    throw new Error(`Target path is not a directory: ${rootDir}`);
+  }
+
   const maxTokens = options.maxTokens ?? 4_000;
+  if (typeof maxTokens !== 'number' || !Number.isFinite(maxTokens) || maxTokens <= 0) {
+    throw new Error(`Invalid --max-tokens value "${String(maxTokens)}": must be a positive number.`);
+  }
 
   const candidateRelPaths = [
     ...STATIC_INSTRUCTION_FILES,
@@ -99,17 +138,17 @@ export function auditRepository(rootDir: string, options: { maxTokens?: number }
 
   files.sort((a, b) => b.estimatedTokens - a.estimatedTokens);
 
-  const ignored = readIgnoreEntries(resolvedRoot);
+  const ignorePatterns = readIgnorePatterns(resolvedRoot);
   const unignoredHeavyPaths: string[] = [];
   for (const candidate of HEAVY_PATH_CANDIDATES) {
     const abs = path.join(resolvedRoot, candidate);
-    if (fs.existsSync(abs) && !ignored.has(candidate)) {
+    const isIgnored = ignorePatterns.some((pat) => matchesIgnorePattern(candidate, pat));
+    if (fs.existsSync(abs) && !isIgnored) {
       unignoredHeavyPaths.push(candidate);
     }
   }
 
   // Estimate monthly team tax for 5 developers × 40 agent turns/day × 22 workdays = 4,400 turns/month
-  // Assume 20% cache writes + 80% cache reads on Sonnet pricing
   const sonnet = getModelPricing('claude-sonnet-4-5');
   const monthlyTurns = 4_400;
   const blendedPerM = sonnet.cacheWritePerM * 0.2 + sonnet.cacheReadPerM * 0.8;

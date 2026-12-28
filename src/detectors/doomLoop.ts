@@ -3,11 +3,21 @@ import { type ClaimLedger, type WasteDetector, formatTokensCompact, formatUsd } 
 
 const MIN_CONSECUTIVE_FAILURES = 3;
 
+function normalizeFailureKey(tool: ToolEvent): string {
+  const raw = (tool.target ?? tool.name).trim().toLowerCase();
+  if (tool.kind === 'shell') {
+    // Group retries of the same command/test runner (first two tokens, e.g. "pytest tests/test_billing.py" or "npm test")
+    const parts = raw.split(/\s+/).filter(Boolean);
+    return parts.slice(0, 2).join(' ') || tool.name.toLowerCase();
+  }
+  return `${tool.kind}:${raw}`;
+}
+
 export const doomLoopDetector: WasteDetector = {
   id: 'doom-loop',
   name: 'Failing Retry Doom Loop',
   description:
-    'Detects 3+ consecutive failing tool or shell invocations where the agent spins without making progress.',
+    'Detects 3+ consecutive failing retries of the same command or tool target where the agent spins without making progress.',
   formula: 'wastedUsd = sum(turnCost of redundant retry turns from 2nd consecutive failure onward)',
 
   run(session: NormalizedSession, ledger: ClaimLedger): WasteFinding[] {
@@ -16,17 +26,18 @@ export const doomLoopDetector: WasteDetector = {
 
     let streakTurns: number[] = [];
     let streakTools: ToolEvent[] = [];
-    let streakTarget = '';
+    let streakKey = '';
+    let streakLabel = '';
 
     const flushStreak = (): void => {
       if (streakTools.length < MIN_CONSECUTIVE_FAILURES) {
         streakTurns = [];
         streakTools = [];
-        streakTarget = '';
+        streakKey = '';
+        streakLabel = '';
         return;
       }
 
-      // First failure is normal debugging; turns from the 2nd consecutive failure onward are retry waste
       const uniqueTurns = [...new Set(streakTurns)];
       const wastedTurnIndices = uniqueTurns.slice(1);
       let wastedUsd = 0;
@@ -54,13 +65,13 @@ export const doomLoopDetector: WasteDetector = {
           sessionId: session.id,
           agent: session.agent,
           project: session.project,
-          title: `Retry doom loop: ${streakTools.length}× consecutive failures (${streakTarget || 'shell'})`,
+          title: `Retry doom loop: ${streakTools.length}× consecutive failures (${streakLabel || 'shell'})`,
           summary: `Agent failed ${streakTools.length} consecutive times across turns #${uniqueTurns[0]! + 1}–#${uniqueTurns[uniqueTurns.length - 1]! + 1}, burning ${formatUsd(wastedUsd)} (${formatTokensCompact(wastedTokens)} tokens).`,
           wastedTokens,
           wastedUsd,
           turnIndices: uniqueTurns,
           evidence: [
-            `Failing command/tool: ${streakTarget || streakTools[0]?.name || 'unknown'}`,
+            `Failing command/tool: ${streakLabel || streakTools[0]?.name || 'unknown'}`,
             `${streakTools.length} consecutive errors without a successful intermediate run`,
             `Wasted ${wastedTurnIndices.length} retry turns (${formatUsd(wastedUsd)})`,
           ],
@@ -70,7 +81,8 @@ export const doomLoopDetector: WasteDetector = {
 
       streakTurns = [];
       streakTools = [];
-      streakTarget = '';
+      streakKey = '';
+      streakLabel = '';
     };
 
     for (const turn of mainTurns) {
@@ -79,14 +91,19 @@ export const doomLoopDetector: WasteDetector = {
 
       if (errorTools.length > 0 && nonErrorEdits.length === 0) {
         for (const err of errorTools) {
+          const key = normalizeFailureKey(err);
           const label = err.target ?? err.name;
-          if (streakTools.length === 0 || streakTarget === label || err.kind === 'shell') {
-            if (!streakTarget) streakTarget = label;
+          if (streakTools.length === 0 || streakKey === key) {
+            if (!streakKey) {
+              streakKey = key;
+              streakLabel = label;
+            }
             streakTools.push(err);
             streakTurns.push(turn.index);
           } else {
             flushStreak();
-            streakTarget = label;
+            streakKey = key;
+            streakLabel = label;
             streakTools.push(err);
             streakTurns.push(turn.index);
           }

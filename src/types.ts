@@ -12,7 +12,7 @@ export type DetectorId =
   | 'overkill-model'
   | 'context-rot';
 
-export type HealthGrade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
+export type HealthGrade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F' | 'N/A';
 
 export interface TokenUsage {
   /** Uncached input tokens billed at standard input rate. */
@@ -66,7 +66,7 @@ export interface NormalizedSession {
 }
 
 export interface FlameLayer {
-  category: 'system' | 'user' | 'tool_reads' | 'shell_outputs' | 'assistant' | 'cache_miss';
+  category: 'system' | 'user' | 'tool_reads' | 'shell_outputs' | 'assistant';
   tokens: number;
   costUsd: number;
   label: string;
@@ -82,6 +82,11 @@ export interface TurnFlameFrame {
   cacheHitRatio: number;
   compactionBefore: boolean;
   layers: FlameLayer[];
+  /** Non-additive overlay flag when turn suffered a cold prompt cache miss. */
+  coldCacheMiss?: {
+    coldTokens: number;
+    estimatedExtraUsd: number;
+  };
   topTool?: {
     name: string;
     target?: string;
@@ -160,7 +165,7 @@ export interface AnalysisReport {
     recoverableWasteUsd: number;
     wastePercent: number;
     cacheHitRate: number;
-    healthScore: number;
+    healthScore: number | null;
     grade: HealthGrade;
   };
   byAgent: AgentBreakdown[];

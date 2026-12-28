@@ -14,6 +14,25 @@ interface Palette {
   bgDark: string;
 }
 
+/**
+ * Strips ANSI escape sequences (CSI/OSC) and raw C0/C1 control characters
+ * from untrusted trace fields so malicious filenames/project names cannot
+ * inject terminal escape codes.
+ */
+export function sanitizeTerminalText(str: string): string {
+  return str
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b[@-Z\\-_]/g, '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x1f\x7f-\x9f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function createPalette(useColor: boolean): Palette {
   if (!useColor) {
     return {
@@ -44,6 +63,7 @@ function createPalette(useColor: boolean): Palette {
 }
 
 function gradeColor(grade: HealthGrade, p: Palette): string {
+  if (grade === 'N/A') return p.gray;
   if (grade === 'A+' || grade === 'A') return p.green;
   if (grade === 'B') return p.cyan;
   if (grade === 'C') return p.yellow;
@@ -78,6 +98,7 @@ export function renderTerminalReport(report: AnalysisReport, options: { color?: 
   const t = report.totals;
   const gColor = gradeColor(t.grade, p);
   const demoTag = report.isDemo ? ` ${p.orange}[DEMO DATASET]${p.reset}` : '';
+  const scoreDisplay = t.healthScore === null ? 'N/A' : `${t.grade} (${t.healthScore}/100)`;
 
   lines.push('');
   lines.push(
@@ -85,9 +106,8 @@ export function renderTerminalReport(report: AnalysisReport, options: { color?: 
   );
   lines.push(`${p.gray}${'─'.repeat(74)}${p.reset}`);
 
-  // Headline KPI Strip
   lines.push(
-    `  ${p.bold}Context Health:${p.reset} ${gColor}${p.bold}${t.grade} (${t.healthScore}/100)${p.reset}   ` +
+    `  ${p.bold}Context Health:${p.reset} ${gColor}${p.bold}${scoreDisplay}${p.reset}   ` +
       `${p.bold}Est. Spend:${p.reset} ${p.bold}${formatUsd(t.spendUsd)}${p.reset}   ` +
       `${p.bold}Recoverable Waste:${p.reset} ${p.red}${p.bold}${formatUsd(t.recoverableWasteUsd)} (${t.wastePercent.toFixed(1)}%)${p.reset}`,
   );
@@ -96,14 +116,13 @@ export function renderTerminalReport(report: AnalysisReport, options: { color?: 
   );
   lines.push('');
 
-  // Agent Breakdown
   if (report.byAgent.length > 0) {
     lines.push(`${p.bold}Agents Analyzed${p.reset}`);
     for (const a of report.byAgent) {
       const share = t.spendUsd > 0 ? a.spendUsd / t.spendUsd : 0;
       const bar = renderBar(share, 18, '█', '░');
       lines.push(
-        `  ${p.cyan}${padRight(a.agent, 12)}${p.reset} ` +
+        `  ${p.cyan}${padRight(sanitizeTerminalText(a.agent), 12)}${p.reset} ` +
           `${p.orange}${bar}${p.reset} ` +
           `${padLeft(formatUsd(a.spendUsd), 8)}  ` +
           `${p.red}waste ${padLeft(formatUsd(a.wasteUsd), 7)}${p.reset}  ` +
@@ -113,7 +132,6 @@ export function renderTerminalReport(report: AnalysisReport, options: { color?: 
     lines.push('');
   }
 
-  // Top Waste Findings
   lines.push(`${p.bold}Top Context Leaks & Waste Findings${p.reset}`);
   if (report.findings.length === 0) {
     lines.push(`  ${p.green}✓ No major context waste patterns detected. Clean runs!${p.reset}`);
@@ -121,10 +139,10 @@ export function renderTerminalReport(report: AnalysisReport, options: { color?: 
     const shown = report.findings.slice(0, 8);
     for (const f of shown) {
       lines.push(
-        `  [${severityTag(f.severity, p)}] ${p.bold}${f.title}${p.reset}  ${p.red}${p.bold}-${formatUsd(f.wastedUsd)}${p.reset}`,
+        `  [${severityTag(f.severity, p)}] ${p.bold}${sanitizeTerminalText(f.title)}${p.reset}  ${p.red}${p.bold}-${formatUsd(f.wastedUsd)}${p.reset}`,
       );
-      lines.push(`         ${p.dim}${f.summary}${p.reset}`);
-      lines.push(`         ${p.green}↳ Fix:${p.reset} ${f.fix}`);
+      lines.push(`         ${p.dim}${sanitizeTerminalText(f.summary)}${p.reset}`);
+      lines.push(`         ${p.green}↳ Fix:${p.reset} ${sanitizeTerminalText(f.fix)}`);
     }
     if (report.findings.length > shown.length) {
       lines.push(`  ${p.dim}… +${report.findings.length - shown.length} more findings (run 'ctxflame flame' to inspect all)${p.reset}`);
@@ -132,17 +150,16 @@ export function renderTerminalReport(report: AnalysisReport, options: { color?: 
   }
   lines.push('');
 
-  // Top Sessions Burn Table
   if (report.sessions.length > 0) {
     lines.push(`${p.bold}Session Flame Summary${p.reset}`);
     lines.push(
       `  ${p.dim}${padRight('PROJECT / SESSION', 26)} ${padRight('AGENT', 11)} ${padLeft('GRADE', 6)} ${padLeft('PEAK CTX', 9)} ${padLeft('SPEND', 8)} ${padLeft('WASTE', 8)}${p.reset}`,
     );
     for (const s of report.sessions.slice(0, 6)) {
-      const label = `${s.project}/${s.id.slice(0, 12)}`;
+      const label = `${sanitizeTerminalText(s.project)}/${sanitizeTerminalText(s.id).slice(0, 12)}`;
       const sg = gradeColor(s.grade, p);
       lines.push(
-        `  ${padRight(label, 26)} ${p.dim}${padRight(s.agent, 11)}${p.reset} ` +
+        `  ${padRight(label, 26)} ${p.dim}${padRight(sanitizeTerminalText(s.agent), 11)}${p.reset} ` +
           `${sg}${p.bold}${padLeft(s.grade, 6)}${p.reset} ` +
           `${padLeft(formatTokensCompact(s.peakContextTokens), 9)} ` +
           `${padLeft(formatUsd(s.totalSpendUsd), 8)} ` +
@@ -152,7 +169,6 @@ export function renderTerminalReport(report: AnalysisReport, options: { color?: 
     lines.push('');
   }
 
-  // Next Steps Footer
   lines.push(`${p.gray}${'─'.repeat(74)}${p.reset}`);
   lines.push(
     `  ${p.dim}Next:${p.reset} ${p.cyan}ctxflame flame${report.isDemo ? ' --demo' : ''}${p.reset} ${p.dim}(interactive HTML flamegraph)${p.reset}  •  ` +
@@ -160,7 +176,7 @@ export function renderTerminalReport(report: AnalysisReport, options: { color?: 
       `${p.cyan}ctxflame fix${report.isDemo ? ' --demo' : ''}${p.reset}`,
   );
   if (report.parseWarnings > 0) {
-    lines.push(`  ${p.dim}Note: skipped ${report.parseWarnings} malformed or partial JSONL line(s).${p.reset}`);
+    lines.push(`  ${p.dim}Note: skipped ${report.parseWarnings} malformed or invalid field/line(s).${p.reset}`);
   }
   lines.push('');
 
@@ -199,7 +215,7 @@ export function renderRepoCheckTerminal(check: RepoCheckReport, options: { color
             ? `${p.yellow}WARN ${p.reset}`
             : `${p.green}OK   ${p.reset}`;
       lines.push(
-        `  [${badge}] ${padRight(f.relativePath, 38)} ${padLeft(formatTokensCompact(f.estimatedTokens) + ' tok', 11)} ${p.dim}(${(f.bytes / 1024).toFixed(1)} KB)${p.reset}`,
+        `  [${badge}] ${padRight(sanitizeTerminalText(f.relativePath), 38)} ${padLeft(formatTokensCompact(f.estimatedTokens) + ' tok', 11)} ${p.dim}(${(f.bytes / 1024).toFixed(1)} KB)${p.reset}`,
       );
     }
   }
@@ -208,7 +224,7 @@ export function renderRepoCheckTerminal(check: RepoCheckReport, options: { color
     lines.push('');
     lines.push(`${p.yellow}${p.bold}Unignored Heavy Paths Detected${p.reset} ${p.dim}(missing from .claudeignore / .geminiignore)${p.reset}`);
     for (const hp of check.unignoredHeavyPaths) {
-      lines.push(`  • ${hp}`);
+      lines.push(`  • ${sanitizeTerminalText(hp)}`);
     }
   }
 
@@ -216,7 +232,7 @@ export function renderRepoCheckTerminal(check: RepoCheckReport, options: { color
     lines.push('');
     lines.push(`${p.bold}Recommendations${p.reset}`);
     for (const rec of check.recommendations) {
-      lines.push(`  ${p.green}↳${p.reset} ${rec}`);
+      lines.push(`  ${p.green}↳${p.reset} ${sanitizeTerminalText(rec)}`);
     }
   }
   lines.push('');

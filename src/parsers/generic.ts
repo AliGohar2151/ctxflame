@@ -2,27 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { calculateTurnCost } from '../pricing.js';
 import type { NormalizedSession, SessionTurn, TokenUsage, ToolEvent } from '../types.js';
-import { classifyTool } from './utils.js';
-
-interface GenericTraceLine {
-  session_id?: string;
-  project?: string;
-  timestamp?: string;
-  model?: string;
-  input_tokens?: number;
-  output_tokens?: number;
-  cache_write_tokens?: number;
-  cache_read_tokens?: number;
-  reasoning_tokens?: number;
-  compaction_before?: boolean;
-  prompt?: string;
-  tools?: Array<{
-    name: string;
-    target?: string;
-    result_tokens?: number;
-    is_error?: boolean;
-  }>;
-}
+import { classifyTool, isPlainObject, parseNonNegativeToken } from './utils.js';
 
 /**
  * Parses a simple, documented generic JSONL format so custom in-house agents
@@ -45,43 +25,101 @@ export function parseGenericTraceFile(filePath: string): NormalizedSession | nul
     const trimmed = line.trim();
     if (!trimmed) continue;
 
-    let rec: GenericTraceLine;
+    let parsed: unknown;
     try {
-      rec = JSON.parse(trimmed) as GenericTraceLine;
+      parsed = JSON.parse(trimmed);
     } catch {
       parseWarnings++;
       continue;
     }
 
-    if (rec.session_id) sessionId = rec.session_id;
-    if (rec.project) project = rec.project;
+    if (!isPlainObject(parsed)) {
+      parseWarnings++;
+      continue;
+    }
 
-    const model = rec.model ?? 'claude-sonnet-4-5';
-    const usage: TokenUsage = {
-      input: Number(rec.input_tokens ?? 0),
-      output: Number(rec.output_tokens ?? 0),
-      cacheWrite: Number(rec.cache_write_tokens ?? 0),
-      cacheRead: Number(rec.cache_read_tokens ?? 0),
-    };
-    if (rec.reasoning_tokens && rec.reasoning_tokens > 0) {
-      usage.reasoning = Number(rec.reasoning_tokens);
+    if (typeof parsed.session_id === 'string' && parsed.session_id) sessionId = parsed.session_id;
+    if (typeof parsed.project === 'string' && parsed.project) project = parsed.project;
+
+    const hasTokenField =
+      parsed.input_tokens !== undefined ||
+      parsed.output_tokens !== undefined ||
+      parsed.cache_write_tokens !== undefined ||
+      parsed.cache_read_tokens !== undefined;
+
+    const inp = parseNonNegativeToken(parsed.input_tokens);
+    const out = parseNonNegativeToken(parsed.output_tokens);
+    const cw = parseNonNegativeToken(parsed.cache_write_tokens);
+    const cr = parseNonNegativeToken(parsed.cache_read_tokens);
+    const reas = parseNonNegativeToken(parsed.reasoning_tokens);
+
+    if (inp.invalid || out.invalid || cw.invalid || cr.invalid || reas.invalid) {
+      parseWarnings++;
     }
 
     const turnIdx = turns.length;
-    const tools: ToolEvent[] = (rec.tools ?? []).map((t, i) => {
-      const classified = classifyTool(t.name, t.target ? { path: t.target } : undefined);
-      const evt: ToolEvent = {
-        id: `gen-${turnIdx}-${i}`,
-        name: t.name,
-        kind: classified.kind,
-        resultTokens: Number(t.result_tokens ?? 0),
-        isError: t.is_error === true,
-        turnIndex: turnIdx,
-      };
-      if (t.target ?? classified.target) evt.target = (t.target ?? classified.target)!;
-      if (rec.timestamp) evt.timestamp = rec.timestamp;
-      return evt;
-    });
+    const tools: ToolEvent[] = [];
+    const timestamp = typeof parsed.timestamp === 'string' ? parsed.timestamp : undefined;
+
+    if (parsed.tools !== undefined) {
+      if (!Array.isArray(parsed.tools)) {
+        parseWarnings++;
+      } else {
+        for (let i = 0; i < parsed.tools.length; i++) {
+          const item = parsed.tools[i];
+          if (!isPlainObject(item) || typeof item.name !== 'string' || !item.name.trim()) {
+            parseWarnings++;
+            continue;
+          }
+          const rt = parseNonNegativeToken(item.result_tokens);
+          if (rt.invalid) parseWarnings++;
+          const rawTarget = typeof item.target === 'string' && item.target ? item.target : undefined;
+          const classified = classifyTool(item.name, rawTarget ? { path: rawTarget } : undefined);
+          const evt: ToolEvent = {
+            id: `gen-${turnIdx}-${tools.length}`,
+            name: item.name,
+            kind: classified.kind,
+            resultTokens: rt.value,
+            isError: item.is_error === true,
+            turnIndex: turnIdx,
+          };
+          if (rawTarget ?? classified.target) evt.target = (rawTarget ?? classified.target)!;
+          if (timestamp) evt.timestamp = timestamp;
+          tools.push(evt);
+        }
+      }
+    }
+
+    // Skip lines that had no valid token values and no valid tools (e.g. completely invalid records)
+    const totalRaw = inp.value + out.value + cw.value + cr.value;
+    if (!hasTokenField && tools.length === 0) {
+      parseWarnings++;
+      continue;
+    }
+    if (totalRaw === 0 && tools.length === 0 && (inp.invalid || out.invalid || cw.invalid || cr.invalid)) {
+      continue;
+    }
+
+    // Clamp cache_read_tokens <= input_tokens when input_tokens is provided so cacheRead cannot
+    // inflate contextSize or cacheHitRate beyond 100%.
+    let cacheRead = cr.value;
+    let uncachedInput = inp.value;
+    if (parsed.input_tokens !== undefined && cacheRead > inp.value) {
+      parseWarnings++;
+      cacheRead = inp.value;
+    }
+    if (parsed.input_tokens !== undefined && cacheRead > 0 && cw.value === 0) {
+      uncachedInput = Math.max(0, inp.value - cacheRead);
+    }
+
+    const model = typeof parsed.model === 'string' && parsed.model ? parsed.model : 'claude-sonnet-4-5';
+    const usage: TokenUsage = {
+      input: uncachedInput,
+      output: out.value,
+      cacheWrite: cw.value,
+      cacheRead,
+    };
+    if (reas.value > 0) usage.reasoning = reas.value;
 
     const turn: SessionTurn = {
       index: turnIdx,
@@ -92,9 +130,9 @@ export function parseGenericTraceFile(filePath: string): NormalizedSession | nul
       contextSize: usage.input + usage.cacheWrite + usage.cacheRead,
       tools,
     };
-    if (rec.timestamp) turn.timestamp = rec.timestamp;
-    if (rec.compaction_before) turn.compactionBefore = true;
-    if (rec.prompt) turn.userPromptPreview = rec.prompt;
+    if (timestamp) turn.timestamp = timestamp;
+    if (parsed.compaction_before === true) turn.compactionBefore = true;
+    if (typeof parsed.prompt === 'string' && parsed.prompt) turn.userPromptPreview = parsed.prompt;
     turns.push(turn);
   }
 
