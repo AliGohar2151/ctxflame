@@ -99,11 +99,11 @@ Options:
   -h, --help         Show this help message
 
 Examples:
-  npx ctxflame --demo
-  npx ctxflame flame --demo --out ctxflame-report.html
-  npx ctxflame card --demo --out ctxflame-card.svg
-  npx ctxflame --agent claude-code --since 7d
-  npx ctxflame check . --max-tokens 4000
+  npx --yes github:AliGohar2151/ctxflame --demo
+  npx --yes github:AliGohar2151/ctxflame flame --demo --out ctxflame-report.html
+  npx --yes github:AliGohar2151/ctxflame card --demo --out ctxflame-card.svg
+  ctxflame --agent claude-code --since 7d
+  ctxflame check . --max-tokens 4000
 `;
   process.stdout.write(help.trimStart());
 }
@@ -232,8 +232,8 @@ function main(): void {
     process.stdout.write('    • Codex CLI:   ~/.codex/sessions/**/rollout-*.jsonl\n');
     process.stdout.write('    • Gemini CLI:  ~/.gemini/tmp/*/chats/*.{json,jsonl}\n\n');
     process.stdout.write('  Try the built-in multi-agent demo right now:\n');
-    process.stdout.write('    npx ctxflame --demo\n');
-    process.stdout.write('    npx ctxflame flame --demo\n\n');
+    process.stdout.write('    npx --yes github:AliGohar2151/ctxflame --demo\n');
+    process.stdout.write('    npx --yes github:AliGohar2151/ctxflame flame --demo\n\n');
     return;
   }
 

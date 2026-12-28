@@ -12,23 +12,34 @@
 
 <p align="center">
   <strong>Chrome DevTools Flamegraphs for your AI coding agent's context window.</strong><br />
-  See <em>why</em> Claude Code, Codex CLI, and Gemini CLI burn tokens, pinpoint your <strong>Snowball Tax</strong>, and stop context leaks in 3 seconds — zero API keys, zero telemetry, zero runtime dependencies.
+  See <em>why</em> Claude Code, Codex CLI, and Gemini CLI burn tokens, pinpoint your <strong>Snowball Tax</strong>, and stop context leaks in seconds — zero API keys, zero telemetry, zero runtime dependencies.
 </p>
 
 ---
 
-## Try it in 3 seconds
+## Try it right now (Node.js 20+)
+
+Run directly from GitHub with zero clone or setup:
 
 ```bash
-# Run on the built-in multi-agent demo dataset (no logs required)
-npx ctxflame --demo
+# Run on the built-in multi-agent demo dataset (no local logs required)
+npx --yes github:AliGohar2151/ctxflame --demo
 
 # Generate an interactive offline HTML Context Flamegraph
-npx ctxflame flame --demo --open
+npx --yes github:AliGohar2151/ctxflame flame --demo --open
 
 # Scan your real local Claude Code, Codex CLI, and Gemini CLI logs
-npx ctxflame
+npx --yes github:AliGohar2151/ctxflame
 ```
+
+Or install globally so you can run `ctxflame` directly:
+
+```bash
+npm install -g github:AliGohar2151/ctxflame
+ctxflame --demo
+```
+
+> **Note:** Until `ctxflame` is published to the npm registry (automated on `v*` tags once `NPM_TOKEN` is configured), use `github:AliGohar2151/ctxflame` with `npx` / `npm install -g`.
 
 <p align="center">
   <img src="assets/flamegraph-preview.png" alt="ctxflame Interactive Context Window Flamegraph Dashboard" width="100%" />
@@ -57,7 +68,7 @@ When an AI coding agent reads a 41k-token `package-lock.json` on Turn #3 and con
 
 ## Shareable Context Health Card
 
-Generate a crisp dark-mode SVG card for your team docs, PRs, or social posts (`npx ctxflame card --demo`):
+Generate a crisp dark-mode SVG card for your team docs, PRs, or social posts (`npx --yes github:AliGohar2151/ctxflame card --demo`):
 
 <p align="center">
   <img src="assets/demo-card.svg" alt="ctxflame Shareable Context Health Card" width="760" />
@@ -78,34 +89,36 @@ Generate a crisp dark-mode SVG card for your team docs, PRs, or social posts (`n
 | **`overkill-model`** | Flagship reasoning models (Opus, o3, GPT-5 Pro) on trivial 0-tool Q&A | Route quick questions/formatting to Haiku, Flash, or `o4-mini` |
 | **`context-rot`** | Uncompacted turns running above 65% context window saturation | Trigger `/compact` or handoff summary before 60% context saturation |
 
-Run `npx ctxflame detectors` to inspect every detector's exact formula.
+Run `ctxflame detectors` (or `npx --yes github:AliGohar2151/ctxflame detectors`) to inspect every detector's exact formula.
 
 ---
 
 ## Commands & Flags
 
+After installing globally (`npm install -g github:AliGohar2151/ctxflame`) or substituting `npx --yes github:AliGohar2151/ctxflame`:
+
 ```bash
 # Default terminal report across all discovered local logs
-npx ctxflame [--agent all|claude-code|codex|gemini-cli] [--since 7d] [--project my-app]
+ctxflame [--agent all|claude-code|codex|gemini-cli] [--since 7d] [--project my-app]
 
 # Generate interactive offline HTML Context Flamegraph
-npx ctxflame flame [--demo] [--out ctxflame-report.html] [--open]
+ctxflame flame [--demo] [--out ctxflame-report.html] [--open]
 
 # Generate shareable dark-mode SVG Health Card
-npx ctxflame card [--demo] [--out ctxflame-card.svg]
+ctxflame card [--demo] [--out ctxflame-card.svg]
 
 # Print actionable optimization playbook (--apply updates .claudeignore)
-npx ctxflame fix [--demo] [--apply]
+ctxflame fix [--demo] [--apply]
 
 # Audit repo instruction files (CLAUDE.md, AGENTS.md, GEMINI.md, .cursorrules) in CI
-npx ctxflame check . --max-tokens 4000 [--github-summary]
+ctxflame check . --max-tokens 4000 [--github-summary]
 
 # Export structured JSON (schemaVersion: 1) or GitHub-Flavored Markdown
-npx ctxflame --demo --json
-npx ctxflame --demo --md
+ctxflame --demo --json
+ctxflame --demo --md
 
 # Analyze a single trace file (Claude, Codex, Gemini, or generic JSONL)
-npx ctxflame --input ./trace.jsonl
+ctxflame --input ./trace.jsonl
 ```
 
 ### Custom Model Pricing Overrides
@@ -113,7 +126,7 @@ npx ctxflame --input ./trace.jsonl
 Cost figures are transparent estimates based on public API list prices (USD / 1M tokens) to rank waste — not invoices. Override any model family with `CTXFLAME_PRICES`:
 
 ```bash
-CTXFLAME_PRICES=./my-prices.json npx ctxflame
+CTXFLAME_PRICES=./my-prices.json ctxflame
 ```
 
 ---
@@ -134,7 +147,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npx ctxflame check . --max-tokens 4000 --github-summary
+      - run: npx --yes github:AliGohar2151/ctxflame check . --max-tokens 4000 --github-summary
 ```
 
 ---
@@ -179,15 +192,16 @@ flowchart LR
 - [x] Interactive offline Context Flamegraph + Turn Snowball Inspector
 - [x] 6 deterministic waste detectors + shareable SVG Health Card
 - [x] CI repository instruction budget checker (`ctxflame check`)
+- [ ] Publish `ctxflame` to npm registry with provenance
 - [ ] OpenCode & Cursor transcript parsers
 - [ ] Before/after optimization bookmarking (`ctxflame mark`) & weekly savings trendline
 - [ ] Claude Code live status-line integration (`ctxflame statusline`)
 
 ---
 
-## Contributing
+## Contributing & Releasing
 
-Contributions are warmly welcome! Adding a new waste detector is a single file in `src/detectors/` plus a unit test in `test/`. See [CONTRIBUTING.md](CONTRIBUTING.md) to get started.
+Contributions are warmly welcome! Adding a new waste detector is a single file in `src/detectors/` plus a unit test in `test/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and npm release instructions.
 
 ## License
 

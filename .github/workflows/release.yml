@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   release:
@@ -16,9 +17,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          registry-url: 'https://registry.npmjs.org'
           cache: npm
       - run: npm ci
+      - run: npm run clean
       - run: npm run verify
+      - name: Publish to npm (with provenance)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::notice::NPM_TOKEN secret is not set; skipping npm publish. Add NPM_TOKEN in repo Settings -> Secrets -> Actions to enable automated npm publishing."
+          else
+            npm publish --provenance --access public
+          fi
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
