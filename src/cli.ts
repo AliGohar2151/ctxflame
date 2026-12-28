@@ -14,7 +14,7 @@ import { renderSvgHealthCard } from './renderers/svgCard.js';
 import { renderRepoCheckTerminal, renderTerminalReport } from './renderers/terminal.js';
 import type { AgentKind, AnalysisReport } from './types.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 
 const KNOWN_COMMANDS = new Set(['report', 'flame', 'card', 'fix', 'check', 'detectors']);
 const VALUE_FLAGS = new Set(['agent', 'since', 'project', 'dir', 'input', 'out', 'max-tokens']);

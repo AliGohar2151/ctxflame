@@ -1,6 +1,6 @@
 {
   "name": "ctxflame",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Context window flamegraph & waste profiler for AI coding agents (Claude Code, Codex CLI, Gemini CLI). Zero runtime dependencies.",
   "keywords": [
     "ai-agents",
